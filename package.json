@@ -1,0 +1,15 @@
+{
+  "name": "apify-wcag-eaa-auditor",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Deterministic WCAG 2.2 AA, US ADA Title III & EU EAA static-DOM accessibility auditor Actor.",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node src/main.mjs --self-test"
+  },
+  "dependencies": {
+    "apify": "^3.2.0"
+  },
+  "license": "MIT"
+}
