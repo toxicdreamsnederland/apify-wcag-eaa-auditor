@@ -1,0 +1,12 @@
+{
+  "actorSpecification": 1,
+  "name": "wcag-eaa-accessibility-auditor",
+  "title": "WCAG 2.2 AA, US ADA & EU EAA Website Accessibility Auditor",
+  "description": "Audits public URLs deterministically against WCAG 2.2 Level AA, US ADA Title III, and EU EAA (EN 301 549) static-HTML rules with actionable code fixes.",
+  "version": "1.0",
+  "meta": {
+    "templateId": "js-start"
+  },
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile"
+}
