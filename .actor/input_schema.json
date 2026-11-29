@@ -1,0 +1,27 @@
+{
+  "title": "WCAG 2.2 AA & EU EAA Website Auditor Input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "urls": {
+      "title": "Target URLs",
+      "type": "array",
+      "description": "List of public URLs to audit (capped at 50 URLs per run).",
+      "editor": "stringList",
+      "default": [
+        "https://example.com"
+      ]
+    },
+    "timeoutMs": {
+      "title": "Request Timeout (ms)",
+      "type": "integer",
+      "description": "Per-URL HTTP timeout in milliseconds.",
+      "default": 10000,
+      "minimum": 2000,
+      "maximum": 30000
+    }
+  },
+  "required": [
+    "urls"
+  ]
+}
