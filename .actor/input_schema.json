@@ -1,27 +1,51 @@
 {
-  "title": "WCAG 2.2 AA & EU EAA Website Auditor Input",
+  "title": "WCAG 2.2 A/AA & EAA HTML Pre-Auditor Input",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "urls": {
-      "title": "Target URLs",
+      "title": "Target Public URLs",
       "type": "array",
-      "description": "List of public URLs to audit (capped at 50 URLs per run).",
+      "description": "List of public http/https URLs to pre-audit (max 100 per run, max 2048 chars each).",
       "editor": "stringList",
-      "default": [
-        "https://example.com"
-      ]
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "maxLength": 2048
+      },
+      "prefill": ["https://www.dynonode.com"]
     },
-    "timeoutMs": {
-      "title": "Request Timeout (ms)",
+    "rawHtmlSamples": {
+      "title": "Optional Raw HTML Samples (Offline/CI Audit)",
+      "type": "array",
+      "description": "Optional inline HTML snippets with { url, html } (html hard-capped at 250,000 chars).",
+      "editor": "json",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "maxLength": 2048 },
+          "html": { "type": "string", "maxLength": 250000 }
+        }
+      }
+    },
+    "locale": {
+      "title": "Report Locale",
+      "type": "string",
+      "enum": ["en", "nl"],
+      "default": "en",
+      "description": "Output language for remediation descriptions (en or nl)."
+    },
+    "maxUrls": {
+      "title": "Maximum URLs Cap",
       "type": "integer",
-      "description": "Per-URL HTTP timeout in milliseconds.",
-      "default": 10000,
-      "minimum": 2000,
-      "maximum": 30000
+      "default": 25,
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Hard ceiling on audited URLs per run (bounded cap: 1..100)."
     }
   },
-  "required": [
-    "urls"
-  ]
+  "required": []
 }
