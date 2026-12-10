@@ -1,12 +1,18 @@
 {
   "actorSpecification": 1,
-  "name": "wcag-eaa-accessibility-auditor",
-  "title": "WCAG 2.2 AA, US ADA & EU EAA Website Accessibility Auditor",
-  "description": "Audits public URLs deterministically against WCAG 2.2 Level AA, US ADA Title III, and EU EAA (EN 301 549) static-HTML rules with actionable code fixes.",
+  "name": "eaa-wcag-accessibility-auditor",
+  "title": "WCAG 2.2 A/AA & EAA HTML Pre-Auditor (MCP Ready)",
+  "description": "Deterministic pre-audit scanner checking 8 core WCAG 2.2 Level A/AA & European Accessibility Act HTML DOM criteria with remediation hints on public web pages.",
   "version": "1.0",
+  "minMemoryMbytes": 256,
+  "maxMemoryMbytes": 512,
   "meta": {
-    "templateId": "js-start"
+    "templateId": "js-crawlee-empty",
+    "generatedBy": "SuperOS-Apify-Factory"
   },
   "input": "./input_schema.json",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  },
   "dockerfile": "../Dockerfile"
 }
