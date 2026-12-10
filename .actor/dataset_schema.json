@@ -1,0 +1,54 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "required": ["url", "httpStatus", "score", "grade", "criticalCount", "majorCount", "issues", "auditedAt"],
+    "properties": {
+      "url": { "type": "string", "title": "Audited URL" },
+      "status": { "type": "string", "title": "Evaluation Status" },
+      "httpStatus": { "type": "integer", "title": "HTTP Status" },
+      "score": { "type": ["integer", "null"], "title": "Technical Pre-Audit Score (0-100)" },
+      "grade": { "type": ["string", "null"], "title": "Pre-Audit Grade" },
+      "criticalCount": { "type": "integer", "title": "Critical Issues" },
+      "majorCount": { "type": "integer", "title": "Major Issues" },
+      "coverageNote": { "type": "string", "title": "Automated Scope Disclosure" },
+      "issues": {
+        "type": "array",
+        "title": "Detected Technical DOM Issues",
+        "items": {
+          "type": "object",
+          "required": ["id", "wcag", "severity", "title", "fix"],
+          "properties": {
+            "id": { "type": "string" },
+            "wcag": { "type": "string" },
+            "severity": { "type": "string" },
+            "title": { "type": "string" },
+            "fix": { "type": "string" }
+          }
+        }
+      },
+      "error": { "type": ["string", "null"], "title": "Fetch or Validation Error" },
+      "auditedAt": { "type": "string", "title": "UTC Timestamp" }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "WCAG 2.2 A/AA HTML Pre-Audit Overview",
+      "transformation": {
+        "fields": ["url", "httpStatus", "score", "grade", "criticalCount", "majorCount", "coverageNote", "issues", "error", "auditedAt"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "url": { "label": "URL", "format": "link" },
+          "httpStatus": { "label": "HTTP", "format": "number" },
+          "score": { "label": "Score", "format": "number" },
+          "grade": { "label": "Grade", "format": "text" },
+          "criticalCount": { "label": "Critical", "format": "number" },
+          "majorCount": { "label": "Major", "format": "number" },
+          "error": { "label": "Error", "format": "text" }
+        }
+      }
+    }
+  }
+}
