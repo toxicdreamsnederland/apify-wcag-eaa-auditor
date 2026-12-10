@@ -1,89 +1,192 @@
-import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createActorSession, safePublicFetch } from './runtime.mjs';
 
-async function loadApifyActor() {
-  try {
-    const mod = await import('apify');
-    return mod.Actor;
-  } catch {
-    return null;
-  }
-}
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ACTOR_ROOT = path.resolve(__dirname, '..');
+const HARD_CAP_URLS = 100;
+const MAX_INLINE_HTML_CHARS = 250_000;
+const MAX_CONSECUTIVE_FAILURES = 5;
+const MAX_UNCHARGED_FAILURES = 5;
+const MAX_RUN_MS = 180_000;
+const PER_ITEM_DEADLINE_MS = 8_000;
+const COVERAGE_NOTE = 'Automated static DOM pre-audit covering 8 core WCAG 2.2 A/AA heuristics; does not execute client-side JS or replace full 55-criterion manual accessibility testing.';
 
-export function analyzeHtmlWcag22(url, html) {
+export function auditWcagHtml(rawHtml, url, locale = 'en') {
+  const html = String(rawHtml || '').slice(0, MAX_INLINE_HTML_CHARS);
+  const isNl = String(locale).toLowerCase().startsWith('nl');
   const issues = [];
-  const hasHtmlLang = /<html[^>]*\blang=["'][a-zA-Z-]{2,}["']/i.test(html);
-  if (!hasHtmlLang) issues.push({ rule: 'WCAG 3.1.1', severity: 'critical', message: 'Missing lang attribute on <html> element.', fix: '<html lang="en">' });
+  let score = 100;
 
-  const zoomBlocked = /<meta[^>]*name=["']viewport["'][^>]*(user-scalable\s*=\s*no|maximum-scale\s*=\s*1(\.0)?\b)/i.test(html);
-  if (zoomBlocked) issues.push({ rule: 'WCAG 1.4.4', severity: 'critical', message: 'Viewport meta blocks pinch-to-zoom for low-vision users.', fix: '<meta name="viewport" content="width=device-width, initial-scale=1.0">' });
+  const pushIssue = (id, wcag, severity, deduction, titleEn, titleNl, fixEn, fixNl) => {
+    score -= deduction;
+    issues.push({ id, wcag, severity, title: isNl ? titleNl : titleEn, fix: isNl ? fixNl : fixEn });
+  };
 
-  const hasMain = /<main\b|role=["']main["']/i.test(html);
-  if (!hasMain) issues.push({ rule: 'WCAG 1.3.1 / 2.4.1', severity: 'serious', message: 'Missing <main> landmark region.', fix: 'Wrap primary content in <main id="main-content">...</main>' });
-
-  const h1Count = (html.match(/<h1\b/gi) || []).length;
-  if (h1Count === 0) issues.push({ rule: 'WCAG 1.3.1 / 2.4.6', severity: 'serious', message: 'No <h1> heading found on page.', fix: 'Add a single descriptive <h1> heading.' });
-
-  const imgs = html.match(/<img\b[^>]*>/gi) || [];
-  let missingAlt = 0;
-  for (const tag of imgs) {
-    if (!/\balt\s*=/i.test(tag)) missingAlt++;
+  if (!/<html[^<>]{0,512}\slang=["'][a-z]{2,}/i.test(html)) {
+    pushIssue('wcag-3-1-1', '3.1.1 (A)', 'CRITICAL', 15, 'Missing lang attribute on <html>', 'Ontbrekend lang-attribuut op <html>', 'Specify a valid BCP-47 language tag on the root <html> element', 'Geef een geldig BCP-47 taalattribuut op het <html>-element op');
   }
-  if (missingAlt > 0) issues.push({ rule: 'WCAG 1.1.1', severity: 'critical', message: `${missingAlt} <img> element(s) missing alt attribute.`, fix: 'Add descriptive alt="..." or alt="" for decorative images.' });
-
-  const links = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) || [];
-  let emptyLinks = 0;
-  for (const a of links) {
-    const hasAria = /aria-label\s*=\s*["'][^"']+["']|aria-labelledby|title\s*=\s*["'][^"']+["']/i.test(a);
-    const innerText = a.replace(/<[^>]+>/g, '').trim();
-    const hasImgAlt = /<img[^>]*alt\s*=\s*["'][^"']+["']/i.test(a);
-    if (!innerText && !hasAria && !hasImgAlt) emptyLinks++;
+  const titleMatch = html.match(/<title[^<>]{0,128}>([^<]{0,512})<\/title>/i);
+  if (!titleMatch || !titleMatch[1].trim()) {
+    pushIssue('wcag-2-4-2', '2.4.2 (A)', 'CRITICAL', 15, 'Missing or empty <title>', 'Ontbrekende of lege <title>', 'Provide a concise, descriptive <title>', 'Geef een duidelijke, beschrijvende <title> op');
   }
-  if (emptyLinks > 0) issues.push({ rule: 'WCAG 2.4.4 / 4.1.2', severity: 'serious', message: `${emptyLinks} link(s) have no accessible name (empty/icon-only link).`, fix: 'Add aria-label="Describe link destination" to icon-only anchors.' });
+  const imgs = html.match(/<img\b[^<>]{0,1024}>/gi) || [];
+  const missingAlt = imgs.filter((tag) => !/(?:^|\s)alt\s*=/i.test(tag)).length;
+  if (missingAlt > 0) {
+    pushIssue('wcag-1-1-1', '1.1.1 (A)', 'CRITICAL', Math.min(20, missingAlt * 5), `${missingAlt} <img> tag(s) missing alt attribute`, `${missingAlt} <img>-tag(s) missen alt-attribuut`, 'Add descriptive alt="text" on informative images and alt="" on purely decorative images', 'Voeg beschrijvende alt="tekst" toe op informatieve afbeeldingen en alt="" op decoratieve');
+  }
+  if (!/<main\b|role=["']main["']/i.test(html)) {
+    pushIssue('wcag-1-3-1-main', '1.3.1 (A)', 'MAJOR', 10, 'Missing <main> landmark', 'Ontbrekend <main> landmark', 'Wrap primary page content inside <main>', 'Plaats hoofdinhoud binnen <main>');
+  }
+  if (!/<h1\b[^<>]{0,256}>/i.test(html)) {
+    pushIssue('wcag-1-3-1-h1', '1.3.1 (A / Best Practice)', 'MAJOR', 10, 'Missing top-level <h1> heading', 'Ontbrekende <h1> hoofdkop', 'Include one top-level <h1> landmark heading', 'Gebruik één top-level <h1> hoofdkop');
+  }
+  if (/<meta[^<>]{0,512}name=["']viewport["'][^<>]{0,512}user-scalable\s*=\s*["']?(?:no|0)/i.test(html)) {
+    pushIssue('wcag-1-4-4', '1.4.4 (AA)', 'CRITICAL', 15, 'Pinch-to-zoom disabled via user-scalable=no', 'Inzoomen geblokkeerd via user-scalable=no', 'Remove user-scalable=no from viewport meta tag', 'Verwijder user-scalable=no uit viewport meta-tag');
+  }
+  const badClickables = (html.match(/<(div|span)\b[^<>]{0,512}\bonclick=/gi) || []).filter(
+    (tag) => !(/role=["']button["']/i.test(tag) && /tabindex=["']0["']/i.test(tag))
+  ).length;
+  if (badClickables > 0) {
+    pushIssue('wcag-2-1-1', '2.1.1 (A)', 'CRITICAL', 12, `${badClickables} clickable <div>/<span> without keyboard button semantics`, `${badClickables} klikbare <div>/<span> zonder toetsenbord-knopsemantiek`, 'Use native <button type="button"> for interactive actions', 'Gebruik native <button type="button"> voor acties');
+  }
+  const emptyBtns = (html.match(/<button\b([^<>]{0,256})>([^<]{0,512})<\/button>/gi) || []).filter((b) => {
+    const hasAria = /aria-label\s*=|aria-labelledby\s*=/i.test(b);
+    const inner = b.replace(/<[^>]+>/g, '').trim();
+    return !hasAria && inner.length === 0;
+  }).length;
+  if (emptyBtns > 0) {
+    pushIssue('wcag-4-1-2-btn', '4.1.2 (A)', 'MAJOR', 10, `${emptyBtns} button(s) lack accessible text/aria-label`, `${emptyBtns} knop(pen) missen label`, 'Add visible text or aria-label on icon buttons', 'Voeg tekst of aria-label toe aan knoppen');
+  }
 
-  const score = Math.max(0, 100 - issues.reduce((acc, i) => acc + (i.severity === 'critical' ? 20 : 12), 0));
+  score = Math.max(0, Math.min(100, score));
+  const grade = score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 55 ? 'C' : 'F';
   return {
     url,
-    staticDomScore: score,
-    passed: issues.length === 0,
-    issuesCount: issues.length,
-    issues,
-    fullReportUpgradeUrl: 'https://wcag.dynonode.com/'
+    status: 'audited',
+    score,
+    grade,
+    criticalCount: issues.filter((i) => i.severity === 'CRITICAL').length,
+    majorCount: issues.filter((i) => i.severity === 'MAJOR').length,
+    coverageNote: COVERAGE_NOTE,
+    issues
   };
 }
 
-if (process.argv.includes('--self-test')) {
-  const sample = analyzeHtmlWcag22('https://example.com', '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main><h1>Hello</h1><img src="x.jpg" alt="Hero"></main></body></html>');
-  if (sample.staticDomScore !== 100) throw new Error('Self-test failed');
-  console.log('SELF_TEST_OK:', JSON.stringify(sample));
-  process.exit(0);
-}
+export async function runActor({ customFetcher = null, customDnsLookup = null } = {}) {
+  const session = await createActorSession(ACTOR_ROOT, { eventPriceUsd: 0.03 });
+  const runStartedAt = Date.now();
+  let processed = 0;
+  let consecutiveFailures = 0;
+  let totalUnchargedFailures = 0;
+  let cap = 25;
+  let runErr = null;
 
-const Actor = await loadApifyActor();
-if (Actor) await Actor.init();
-
-const input = Actor ? ((await Actor.getInput()) || {}) : JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
-const urls = (Array.isArray(input.urls) ? input.urls : ['https://example.com']).slice(0, 50);
-const timeoutMs = Math.min(Math.max(Number(input.timeoutMs) || 10000, 2000), 30000);
-
-const results = [];
-for (const rawUrl of urls) {
-  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
   try {
-    const res = await fetch(url, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'User-Agent': 'DynoNode-WCAG22-Auditor/1.0 (+https://wcag.dynonode.com)' }
-    });
-    const html = (await res.text()).slice(0, 350000);
-    results.push({ httpStatus: res.status, ...analyzeHtmlWcag22(url, html) });
+    const { urls = [], rawHtmlSamples = [], locale = 'en', maxUrls = 25 } = session.input || {};
+    cap = Math.max(1, Math.min(HARD_CAP_URLS, Number(maxUrls) || 25));
+
+    const workQueue = [];
+    if (Array.isArray(rawHtmlSamples)) {
+      for (const s of rawHtmlSamples.slice(0, cap)) {
+        if (s && typeof s.html === 'string') {
+          workQueue.push({
+            kind: 'raw',
+            url: String(s.url || 'https://inline-sample.example'),
+            tooLarge: s.html.length > MAX_INLINE_HTML_CHARS,
+            html: s.html
+          });
+        }
+      }
+    }
+    if (Array.isArray(urls)) {
+      for (const u of urls) {
+        if (workQueue.length >= cap) break;
+        if (typeof u === 'string' && u.trim()) {
+          workQueue.push({ kind: 'url', url: u.trim() });
+        }
+      }
+    }
+
+    for (const item of workQueue) {
+      if (Date.now() - runStartedAt > MAX_RUN_MS) break;
+      if (!session.hasBudgetFor(1)) break;
+
+      if (item.kind === 'raw') {
+        processed++;
+        if (item.url.length > 2048 || item.tooLarge) {
+          await session.pushData({ url: item.url.slice(0, 200), status: 'rejected', httpStatus: 0, score: null, grade: null, criticalCount: 0, majorCount: 0, coverageNote: COVERAGE_NOTE, issues: [], error: 'Inline sample exceeds URL (2048) or HTML (250k) limit', auditedAt: new Date().toISOString() });
+          continue;
+        }
+        const res = auditWcagHtml(item.html, item.url, locale);
+        const chargeRes = await session.charge('url-audited', 1);
+        if (chargeRes.charged) {
+          await session.pushData({ ...res, httpStatus: 200, error: null, auditedAt: new Date().toISOString() });
+        }
+        if (chargeRes.eventChargeLimitReached) break;
+        continue;
+      }
+
+      processed++;
+      if (item.url.length > 2048) {
+        consecutiveFailures++;
+        totalUnchargedFailures++;
+        await session.pushData({ url: item.url.slice(0, 200), status: 'rejected', httpStatus: 0, score: null, grade: null, criticalCount: 0, majorCount: 0, coverageNote: COVERAGE_NOTE, issues: [], error: 'URL exceeds 2048 character cap (rejected, not truncated)', auditedAt: new Date().toISOString() });
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES || totalUnchargedFailures >= MAX_UNCHARGED_FAILURES) break;
+        continue;
+      }
+
+      try {
+        const remainingRunMs = Math.max(50, MAX_RUN_MS - (Date.now() - runStartedAt));
+        const fetchRes = await safePublicFetch(item.url, {
+          maxHops: 4,
+          maxBytes: 1_500_000,
+          totalDeadlineMs: Math.min(PER_ITEM_DEADLINE_MS, remainingRunMs),
+          headers: { 'User-Agent': 'DynoNode-EAA-WCAG-PreAuditor/1.0 (+https://wcag.dynonode.com)' },
+          customFetcher,
+          customDnsLookup
+        });
+
+        if (fetchRes.blocked || fetchRes.error) {
+          consecutiveFailures++;
+          totalUnchargedFailures++;
+          await session.pushData({ url: item.url, status: fetchRes.blocked ? 'blocked' : 'error', httpStatus: fetchRes.status || 0, score: null, grade: null, criticalCount: 0, majorCount: 0, coverageNote: COVERAGE_NOTE, issues: [], error: fetchRes.error, auditedAt: new Date().toISOString() });
+          if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES || totalUnchargedFailures >= MAX_UNCHARGED_FAILURES) break;
+          continue;
+        }
+        if (!fetchRes.ok) {
+          consecutiveFailures++;
+          totalUnchargedFailures++;
+          await session.pushData({ url: fetchRes.finalUrl || item.url, status: 'http-error', httpStatus: fetchRes.status || 0, score: null, grade: null, criticalCount: 0, majorCount: 0, coverageNote: COVERAGE_NOTE, issues: [], error: `HTTP ${fetchRes.status} (zero charge — non-2xx or bot-challenge response)`, auditedAt: new Date().toISOString() });
+          if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES || totalUnchargedFailures >= MAX_UNCHARGED_FAILURES) break;
+          continue;
+        }
+
+        consecutiveFailures = 0;
+        const res = auditWcagHtml(fetchRes.html, fetchRes.finalUrl, locale);
+        const chargeRes = await session.charge('url-audited', 1);
+        if (chargeRes.charged) {
+          await session.pushData({ ...res, httpStatus: fetchRes.status, error: null, auditedAt: new Date().toISOString() });
+        }
+        if (chargeRes.eventChargeLimitReached) break;
+      } catch (err) {
+        consecutiveFailures++;
+        totalUnchargedFailures++;
+        await session.pushData({ url: item.url, status: 'error', httpStatus: 0, score: null, grade: null, criticalCount: 0, majorCount: 0, coverageNote: COVERAGE_NOTE, issues: [], error: err.message, auditedAt: new Date().toISOString() });
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES || totalUnchargedFailures >= MAX_UNCHARGED_FAILURES) break;
+      }
+    }
   } catch (err) {
-    results.push({ url, httpStatus: 0, staticDomScore: 0, passed: false, error: err.message });
+    runErr = err;
   }
+  const exitOut = await session.exit({ actor: 'eaa-wcag-accessibility-auditor', processed, cap, totalUnchargedFailures, failed: Boolean(runErr), error: runErr ? runErr.message : null });
+  if (runErr) throw runErr;
+  return exitOut;
 }
 
-if (Actor) {
-  await Actor.pushData(results);
-  await Actor.exit();
-} else {
-  console.log(JSON.stringify(results, null, 2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runActor().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
 }
