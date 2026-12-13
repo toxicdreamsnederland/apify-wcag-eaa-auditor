@@ -8,33 +8,28 @@
       "type": "array",
       "description": "List of public http/https URLs to pre-audit (max 100 per run, max 2048 chars each).",
       "editor": "stringList",
-      "minItems": 1,
-      "maxItems": 100,
-      "items": {
-        "type": "string",
-        "maxLength": 2048
-      },
-      "prefill": ["https://www.dynonode.com"]
+      "prefill": [
+        "https://www.dynonode.com"
+      ]
     },
     "rawHtmlSamples": {
       "title": "Optional Raw HTML Samples (Offline/CI Audit)",
       "type": "array",
-      "description": "Optional inline HTML snippets with { url, html } (html hard-capped at 250,000 chars).",
-      "editor": "json",
-      "minItems": 1,
-      "maxItems": 50,
-      "items": {
-        "type": "object",
-        "properties": {
-          "url": { "type": "string", "maxLength": 2048 },
-          "html": { "type": "string", "maxLength": 250000 }
-        }
-      }
+      "description": "Optional JSON array of inline HTML objects with { url, html } (html capped at 250,000 chars).",
+      "editor": "json"
     },
     "locale": {
       "title": "Report Locale",
       "type": "string",
-      "enum": ["en", "nl"],
+      "editor": "select",
+      "enum": [
+        "en",
+        "nl"
+      ],
+      "enumTitles": [
+        "English",
+        "Nederlands"
+      ],
       "default": "en",
       "description": "Output language for remediation descriptions (en or nl)."
     },
