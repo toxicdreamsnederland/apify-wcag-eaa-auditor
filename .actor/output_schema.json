@@ -1,0 +1,14 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "WCAG 2.2 AA & EU EAA Audit Results",
+  "description": "Structured WCAG 2.2 A/AA and EU EAA compliance audit dataset items.",
+  "type": "object",
+  "properties": {
+    "overview": {
+      "type": "string",
+      "title": "Audit Results Dataset",
+      "description": "Structured WCAG 2.2 A/AA and EU EAA compliance audit dataset items.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}
